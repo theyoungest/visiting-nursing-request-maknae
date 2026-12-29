@@ -148,7 +148,7 @@
 </div>
 </div>
 <div class="field">
-<span class="field-label">필요처치검사 <span class="field-hint">V/S ↔ 혈압 체크 · BST ↔ 혈당 체크 택일</span></span>
+<span class="field-label">필요처치검사 <span class="field-hint">칩을 누르면 아래 칸에 추가됩니다</span></span>
 <div class="chips" id="testChips" role="group" aria-label="필요처치검사 칩"></div>
 <textarea id="fTreatmentTest" rows="2" placeholder="예: V/S" aria-label="필요처치검사"></textarea>
 </div>
@@ -342,14 +342,27 @@ var FIXED_TO_DIGITS = '029080120';
 var FIXED_TO_DISPLAY = '막내아들한의원 · 02-908-0120';
 var GRADES = ['1등급', '2등급', '3등급', '4등급', '5등급', '인지지원등급'];
 var RELATIONS = ['본인', '배우자', '자녀', '이웃', '친구'];
-var TREAT_CHIPS = ['욕창예방', '욕창드레싱', '체위변경', '배변관리', '배뇨관리', '구축예방운동', '포괄적재활운동', '관절가동운동', '인지훈련', '투약관리', '영양·수분관리', '구강위생'];
-var TEST_CHIPS = ['V/S', '혈압 체크', 'BST 측정', '혈당 체크', '체온', '체중', '산소포화도'];
-var TEST_EXCLUSIVE = {
-'V/S': ['혈압 체크'],
-'혈압 체크': ['V/S'],
-'BST 측정': ['혈당 체크'],
-'혈당 체크': ['BST 측정']
+var TREAT_CHIPS = ['욕창예방', '욕창드레싱', '체위변경', '구축예방운동', '포괄적재활운동', 'ROM운동', '관절가동운동', '연하운동', '보행관리', '통증관리', '배뇨관리', '유치도뇨관교체', '배변관리', '관장', '비위관 교체·관리', '흡인간호', '영양·수분관리', '구강위생관리', '투약관리', '인지훈련', '치매예방간호', '포괄적 간호관리'];
+var TREAT_LEGACY = {
+'배설관리': '배변관리',
+'도뇨관리': '배뇨관리',
+'약물관리': '투약관리',
+'영양관리': '영양·수분관리',
+'구강관리': '구강위생관리',
+'구강위생': '구강위생관리'
 };
+var TEST_CHIPS = ['V/S', 'BST 측정', '산소포화도', '체중', '채혈 검사', '인지검사'];
+var TEST_LEGACY = {
+'혈압': 'V/S', '혈압 체크': 'V/S', '혈압체크': 'V/S', '혈압 측정': 'V/S', '혈압측정': 'V/S',
+'체온': 'V/S', '체온 체크': 'V/S', '체온체크': 'V/S', '체온 측정': 'V/S', '체온측정': 'V/S',
+'맥박': 'V/S', '맥박 체크': 'V/S', '맥박체크': 'V/S', '맥박 측정': 'V/S', '맥박측정': 'V/S',
+'바이탈': 'V/S', '바이탈 사인': 'V/S', '바이탈사인': 'V/S', '활력징후': 'V/S', 'vital': 'V/S',
+'혈당 검사': 'BST 측정', '혈당검사': 'BST 측정', '혈당 체크': 'BST 측정', '혈당체크': 'BST 측정',
+'혈당 측정': 'BST 측정', '혈당측정': 'BST 측정', '혈당': 'BST 측정',
+'BST검사': 'BST 측정', 'BST 체크': 'BST 측정', 'BST체크': 'BST 측정', 'BST': 'BST 측정',
+'검체채혈': '채혈 검사'
+};
+var TEST_EXCLUSIVE = {};
 var PU_CHIPS = ['미골부', '천추부', '둔부', '대퇴부', '종골부', '견갑부', '장골부'];
 var NUMERIC_FIELD_LIMITS = {
 fVisitInterval: 2, fTubeCc: 5, fTubeKcal: 5,
@@ -469,7 +482,74 @@ return String(text || '').split(/[,，]/).map(function (s) { return s.trim(); })
 function tokEq(a, b) {
 return String(a).replace(/\s+/g, '').toLowerCase() === String(b).replace(/\s+/g, '').toLowerCase();
 }
+/* 옛 표기·별칭을 현 표기로 매핑한다(기존 저장값·직접 입력 호환, UI·출력에는 현 표기만 노출).
+   - 현 표기 토큰은 그대로 둔다(예: 'BST 측정' 안의 'BST', '구강위생관리' 안의 '구강위생').
+   - 한글·라틴 별칭은 낱말 경계에서만 치환한다(예: '고혈압'의 '혈압'은 그대로). */
+function kwCompact(s) { return String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase(); }
+function kwIsHangul(ch) { return !!ch && /[가-힣]/.test(ch); }
+function kwIsLatin(ch) { return !!ch && /[A-Za-z]/.test(ch); }
+function kwRegexChar(ch) { return ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function buildKeywordAliasNormalizer(aliases, canonical) {
+var entries = [], seen = {};
+function addEntry(text, target, isCanonical) {
+var key = kwCompact(text);
+if (!key || seen[key]) return;
+seen[key] = true;
+entries.push({ key: key, text: String(text), target: target, canonical: isCanonical });
+}
+(canonical || []).forEach(function (tok) { addEntry(tok, tok, true); });
+Object.keys(aliases || {}).forEach(function (k) { addEntry(k, aliases[k], false); });
+entries.sort(function (a, b) { return b.key.length - a.key.length; });
+var lookup = {};
+entries.forEach(function (e) { lookup[e.key] = e; });
+var source = entries.map(function (e) {
+return e.key.split('').map(kwRegexChar).join('\\s*');
+}).join('|');
+var re = new RegExp(source, 'gi');
+return function (str) {
+var orig = String(str == null ? '' : str);
+if (!orig) return orig;
+return orig.replace(re, function (match, offset, whole) {
+var e = lookup[kwCompact(match)];
+if (!e) return match;
+if (!e.canonical) {
+var prev = offset > 0 ? whole.charAt(offset - 1) : '';
+var next = offset + match.length < whole.length ? whole.charAt(offset + match.length) : '';
+if (kwIsHangul(e.text.charAt(0)) && kwIsHangul(prev)) return match;
+if (kwIsHangul(e.text.charAt(e.text.length - 1)) && kwIsHangul(next)) return match;
+if (kwIsLatin(e.text.charAt(0)) && kwIsLatin(prev)) return match;
+if (kwIsLatin(e.text.charAt(e.text.length - 1)) && kwIsLatin(next)) return match;
+}
+return e.target;
+});
+};
+}
+var normalizeTreatLegacy = buildKeywordAliasNormalizer(TREAT_LEGACY, TREAT_CHIPS);
+var normalizeTestLegacy = buildKeywordAliasNormalizer(TEST_LEGACY, TEST_CHIPS);
+function dedupeKeywordTokens(str) {
+var out = String(str == null ? '' : str).split(/\n/).map(function (line) {
+var seen = {}, kept = [];
+line.split(/[,，、]/).forEach(function (part) {
+var t = part.trim();
+if (!t) return;
+var k = kwCompact(t);
+if (seen[k]) return;
+seen[k] = true;
+kept.push(t);
+});
+return kept.join(', ');
+});
+return out.join('\n').replace(/\n+$/, '').trim();
+}
+function normalizeTreatField(str) { return dedupeKeywordTokens(normalizeTreatLegacy(str)); }
+function normalizeTestField(str) { return dedupeKeywordTokens(normalizeTestLegacy(str)); }
+function normalizeKeywordFieldById(textarea) {
+if (!textarea) return;
+if (textarea.id === 'fTreatmentOrder') textarea.value = normalizeTreatField(textarea.value);
+else if (textarea.id === 'fTreatmentTest') textarea.value = normalizeTestField(textarea.value);
+}
 function toggleChipToken(textarea, token, exclusive) {
+normalizeKeywordFieldById(textarea);
 var arr = getTokens(textarea.value);
 var idx = arr.findIndex(function (t) { return tokEq(t, token); });
 if (idx >= 0) {
@@ -504,7 +584,10 @@ container.appendChild(b);
 syncChipGroup(container, tokens, textarea);
 }
 function syncChipGroup(container, tokens, textarea) {
-var arr = getTokens(textarea.value);
+var rawVal = textarea.value;
+if (textarea.id === 'fTreatmentOrder') rawVal = normalizeTreatLegacy(rawVal);
+else if (textarea.id === 'fTreatmentTest') rawVal = normalizeTestLegacy(rawVal);
+var arr = getTokens(rawVal);
 Array.prototype.forEach.call(container.querySelectorAll('.chip'), function (b) {
 var on = arr.some(function (t) { return tokEq(t, b.dataset.token); });
 b.classList.toggle('on', on);
@@ -752,7 +835,7 @@ var disease = oneLine(val('fDisease'));
 if (disease) q.push('- 질병명: ' + disease);
 var status = oneLine(val('fStatus'));
 if (status) q.push('- 상태/주호소: ' + status);
-var order = oneLine(val('fTreatmentOrder'));
+var order = oneLine(normalizeTreatField(val('fTreatmentOrder')));
 var iv = numOnly('fVisitInterval');
 var ivTxt = (iv && Number(iv) > 0) ? '주 ' + Number(iv) + '회' : '';
 if (order || ivTxt) {
@@ -760,7 +843,7 @@ var ordLine = order;
 if (ivTxt) ordLine = ordLine ? ordLine + ' (방문간격: ' + ivTxt + ')' : '(방문간격: ' + ivTxt + ')';
 q.push('- 필요처치처방: ' + ordLine);
 }
-var test = oneLine(val('fTreatmentTest'));
+var test = oneLine(normalizeTestField(val('fTreatmentTest')));
 if (test) q.push('- 필요처치검사: ' + test);
 var inj = oneLine(val('fInjection'));
 if (inj) q.push('- 주사/투약: ' + inj);
@@ -864,8 +947,10 @@ if (ld !== t.value) t.value = ld;
 var nd = digitsOnly(t.value, NUMERIC_FIELD_LIMITS[id]);
 if (nd !== t.value) t.value = nd;
 } else if (id === 'fTreatmentOrder') {
+if (e.type === 'change') normalizeKeywordFieldById(t);
 syncChipGroup($('treatChips'), TREAT_CHIPS, t);
 } else if (id === 'fTreatmentTest') {
+if (e.type === 'change') normalizeKeywordFieldById(t);
 syncChipGroup($('testChips'), TEST_CHIPS, t);
 } else if (id === 'fPuSite') {
 syncChipGroup($('puChips'), PU_CHIPS, t);
