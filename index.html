@@ -528,15 +528,17 @@ var normalizeTreatLegacy = buildKeywordAliasNormalizer(TREAT_LEGACY, TREAT_CHIPS
 var normalizeTestLegacy = buildKeywordAliasNormalizer(TEST_LEGACY, TEST_CHIPS);
 function dedupeKeywordTokens(str) {
 var out = String(str == null ? '' : str).split(/\n/).map(function (line) {
-var seen = {}, kept = [];
+var seen = {}, kept = [], dup = false;
 line.split(/[,，、]/).forEach(function (part) {
 var t = part.trim();
 if (!t) return;
 var k = kwCompact(t);
-if (seen[k]) return;
+if (seen[k]) { dup = true; return; }
 seen[k] = true;
 kept.push(t);
 });
+/* 중복이 없으면 기존 표기·띄어쓰기를 그대로 둔다 */
+if (!dup) return line.replace(/^\s+|\s+$/g, '');
 return kept.join(', ');
 });
 return out.join('\n').replace(/\n+$/, '').trim();
